@@ -20,7 +20,10 @@ class _StubVideo:
 
 
 def get_llm():
-    """S1 视觉 + S2/S3/S4 文案，同一对象。优先 Gemini，其次 OpenAI，最后 Mock。"""
+    """S1 视觉 + S2/S3/S4 文案。优先 通义千问 > Gemini > OpenAI > Mock。"""
+    if os.environ.get("DASHSCOPE_API_KEY"):
+        from app.providers.impl.qwen_llm import QwenLLM
+        return QwenLLM()
     if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
         from app.providers.impl.gemini_llm import GeminiLLM
         return GeminiLLM()

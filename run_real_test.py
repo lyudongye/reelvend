@@ -13,9 +13,9 @@ import os
 
 from app.engine.pipeline import EngineInput, run_engine
 from app.pipeline.run_job import run_full
-from app.providers.impl.gemini_llm import GeminiLLM
+from app.providers.registry import get_llm
 
-assert os.environ.get("GEMINI_API_KEY"), "请先 export GEMINI_API_KEY=你的key"
+assert os.environ.get("DASHSCOPE_API_KEY") or os.environ.get("GEMINI_API_KEY"), "请先 export DASHSCOPE_API_KEY=你的key"
 
 # 注入视觉理解（便携榨汁杯）——无需真实图即可让 Gemini 跑真实文案
 SAMPLE_UNDERSTANDING = {
@@ -29,7 +29,7 @@ SAMPLE_UNDERSTANDING = {
     "confidence": 0.85,
 }
 
-llm = GeminiLLM()
+llm = get_llm()  # 按环境变量自动选：千问/Gemini
 llm.vision_analyze = lambda image_keys, ctx: SAMPLE_UNDERSTANDING  # type: ignore
 
 product = EngineInput(
@@ -39,7 +39,7 @@ product = EngineInput(
     duration=30, languages=["en", "es"],
 )
 
-print(">> 调用真实 Gemini 生成脚本（英/西）...")
+print(">> 调用真实大模型生成脚本（英/西）...")
 eng = run_engine(product, llm)
 for v in eng["variants"]:
     print("\n===== [%s] hook=%s 合规=%s =====" % (

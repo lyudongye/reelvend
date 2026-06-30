@@ -3,8 +3,8 @@
 # 用法：  GEMINI_API_KEY=你的key  bash deploy_test.sh
 set -e
 
-if [ -z "$GEMINI_API_KEY" ]; then
-  echo "!! 请这样运行：  GEMINI_API_KEY=AIza...你的key  bash deploy_test.sh"; exit 1
+if [ -z "$DASHSCOPE_API_KEY" ] && [ -z "$GEMINI_API_KEY" ]; then
+  echo "!! 请这样运行：  DASHSCOPE_API_KEY=sk-...你的key  bash deploy_test.sh"; exit 1
 fi
 
 echo "== 1/4 安装系统依赖 (python, ffmpeg) =="
