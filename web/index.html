@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reelvend 控制台</title>
+<style>
+  :root{--navy:#0B3D6B;--accent:#1F6FEB;--ink:#1F2937;--muted:#5B6B7B;--cloud:#F1F5F9;--line:#E2E8F0;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:var(--cloud);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between}
+  header .brand{font-size:20px;font-weight:700;letter-spacing:-.5px}
+  header .brand span{color:#8Fb8f0}
+  .wrap{max-width:920px;margin:22px auto;padding:0 16px;display:grid;gap:18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .card h2{margin:0 0 12px;font-size:16px;color:var(--navy)}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;color:var(--ink)}
+  textarea{resize:vertical}
+  .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-weight:500;cursor:pointer}
+  button.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .pill{display:inline-block;font-size:12px;padding:3px 10px;border-radius:8px;background:var(--cloud);color:var(--muted)}
+  .ok{background:#E1F5EE;color:#085041}.bad{background:#FBEAF0;color:#72243E}
+  .shot{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+  .shot .tag{font-size:12px;font-weight:700;color:#fff;background:var(--accent);padding:2px 9px;border-radius:7px}
+  .vids{display:flex;gap:16px;flex-wrap:wrap}
+  video{background:#000;border-radius:10px;max-height:380px}
+  .muted{color:var(--muted);font-size:13px}
+  .hide{display:none}
+  .credits{font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Reel<span>vend</span></div>
+  <div class="credits">credits: <b id="credits">–</b></div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>1 · 商品信息</h2>
+    <label>商品标题</label>
+    <input id="title" value="Portable USB Blender">
+    <div class="row">
+      <div><label>类目</label><input id="category" value="portable blender"></div>
+      <div><label>目标市场</label><input id="market" value="US"></div>
+      <div><label>平台</label>
+        <select id="platform"><option>tiktok_shop</option><option>amazon</option><option>shopify</option></select>
+      </div>
+    </div>
+    <label>卖点（逗号分隔）</label>
+    <input id="points" value="wireless, USB-C, easy clean">
+    <label>商品图 key（逗号分隔，演示用占位）</label>
+    <input id="images" value="a.jpg, b.jpg, c.jpg">
+    <p style="margin-top:14px"><button id="btnGen">生成脚本 →</button></p>
+  </div>
+
+  <div class="card hide" id="scriptCard">
+    <h2>2 · 脚本预览与编辑 <span id="compBadge" class="pill"></span></h2>
+    <p class="muted">钩子角度：<b id="hook"></b>。可直接改口播，保存后自动重过合规。</p>
+    <div id="shots"></div>
+    <p><button class="ghost" id="btnSave">保存修改</button>
+       <button id="btnRender">确认出片 →</button></p>
+  </div>
+
+  <div class="card hide" id="videoCard">
+    <h2>3 · 成片</h2>
+    <p class="muted" id="renderMsg">合成中…</p>
+    <div class="vids" id="vids"></div>
+  </div>
+</div>
+
+<script>
+const API="/api/v1";
+let token=null, jobId=null, variantId=null, script=null;
+
+async function api(path,opts={}){
+  opts.headers=Object.assign({"Content-Type":"application/json"},opts.headers||{},
+    token?{"Authorization":"Bearer "+token}:{});
+  const r=await fetch(API+path,opts);
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error((data.detail&&data.detail.error&&data.detail.error.message)||r.status);
+  return data;
+}
+function setCredits(c){document.getElementById("credits").textContent=c;}
+
+async function boot(){
+  const email="demo_"+Date.now()+"@reelvend.test";
+  const r=await api("/auth/register",{method:"POST",body:JSON.stringify({email,password:"password1"})});
+  token=r.token; setCredits(r.user.credits);
+}
+
+document.getElementById("btnGen").onclick=async()=>{
+  const btn=event.target; btn.disabled=true; btn.textContent="生成中…";
+  try{
+    const prod=await api("/products",{method:"POST",body:JSON.stringify({
+      title:val("title"),category:val("category"),
+      selling_points:list("points")})});
+    await api("/products/"+prod.id+"/images",{method:"POST",
+      body:JSON.stringify({object_keys:list("images")})});
+    const job=await api("/jobs",{method:"POST",body:JSON.stringify({
+      product_id:prod.id,target_market:val("market"),
+      platform:val("platform"),languages:["en"]})});
+    jobId=job.job_id;
+    const sc=await api("/jobs/"+jobId+"/scripts");
+    const v=sc.variants[0]; variantId=v.variant_id; script=v.script;
+    renderScript(v);
+  }catch(e){alert("出错："+e.message);}
+  btn.disabled=false; btn.textContent="生成脚本 →";
+};
+
+function renderScript(v){
+  document.getElementById("scriptCard").classList.remove("hide");
+  document.getElementById("hook").textContent=script.hook_angle||"";
+  const comp=document.getElementById("compBadge");
+  comp.textContent=v.compliance.passed?"合规通过":"含违规，需修改";
+  comp.className="pill "+(v.compliance.passed?"ok":"bad");
+  const box=document.getElementById("shots"); box.innerHTML="";
+  script.shots.forEach((s,i)=>{
+    const d=document.createElement("div"); d.className="shot";
+    d.innerHTML='<span class="tag">'+s.section.toUpperCase()+' · '+s.duration+'s</span>'+
+      '<label>口播</label><textarea data-i="'+i+'" rows="2">'+s.voiceover+'</textarea>'+
+      '<p class="muted">字幕：'+(s.on_screen_text||"")+'</p>';
+    box.appendChild(d);
+  });
+  document.getElementById("scriptCard").scrollIntoView({behavior:"smooth"});
+}
+
+document.getElementById("btnSave").onclick=async()=>{
+  document.querySelectorAll("#shots textarea").forEach(t=>{
+    script.shots[+t.dataset.i].voiceover=t.value;});
+  try{
+    const r=await api("/variants/"+variantId+"/script",{method:"PUT",
+      body:JSON.stringify({shots:script.shots,cta:script.cta})});
+    const comp=document.getElementById("compBadge");
+    comp.textContent=r.compliance.passed?"合规通过":"含违规，需修改";
+    comp.className="pill "+(r.compliance.passed?"ok":"bad");
+    alert("已保存，版本 v"+r.version);
+  }catch(e){alert("保存失败："+e.message);}
+};
+
+document.getElementById("btnRender").onclick=async()=>{
+  const btn=event.target; btn.disabled=true; btn.textContent="出片中…";
+  document.getElementById("videoCard").classList.remove("hide");
+  document.getElementById("renderMsg").textContent="合成中，请稍候…";
+  try{
+    await api("/jobs/"+jobId+"/render",{method:"POST",body:JSON.stringify({})});
+    const vd=await api("/jobs/"+jobId+"/videos");
+    const me=await api("/me"); setCredits(me.credits);
+    const box=document.getElementById("vids"); box.innerHTML="";
+    vd.videos.forEach(v=>{
+      const w=document.createElement("div");
+      w.innerHTML='<div class="muted">'+v.ratio+' · '+v.resolution+'</div>'+
+        '<video controls src="'+v.download_url+'"></video><br>'+
+        '<a href="'+v.download_url+'" download>下载</a>';
+      box.appendChild(w);
+    });
+    document.getElementById("renderMsg").textContent="完成。";
+    document.getElementById("videoCard").scrollIntoView({behavior:"smooth"});
+  }catch(e){
+    document.getElementById("renderMsg").textContent="出片失败："+e.message;
+  }
+  btn.disabled=false; btn.textContent="确认出片 →";
+};
+
+function val(id){return document.getElementById(id).value.trim();}
+function list(id){return val(id).split(",").map(s=>s.trim()).filter(Boolean);}
+boot().catch(e=>alert("初始化失败："+e.message));
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Reelvend 本地/生产编排：API + Celery worker + Postgres + Redis
+# 用法：cp .env.example .env 填好密钥后 → docker compose up --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: reelvend
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: reelvend
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reelvend"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  api:
+    build: .
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://reelvend:${POSTGRES_PASSWORD:-password}@db:5432/reelvend
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+    # 首启自动建表，再起 API
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  worker:
+    build: .
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://reelvend:${POSTGRES_PASSWORD:-password}@db:5432/reelvend
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis: {condition: service_started}
+      db: {condition: service_healthy}
+    command: celery -A app.pipeline.tasks worker -l info
+
+volumes:
+  pgdata:

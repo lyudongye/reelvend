@@ -1,0 +1,553 @@
+openapi: 3.1.0
+info:
+  title: Reelvend API
+  version: 0.1.0
+  description: >
+    Reelvend MVP REST 接口契约。对应《05_工程详细设计_数据库与API.md》。
+    上传商品图 → 生成多语种带货脚本 → 出片下载。鉴权用 Bearer Token。
+servers:
+  - url: https://api.reelvend.com/api/v1
+    description: 生产
+  - url: http://localhost:8000/api/v1
+    description: 本地
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: auth
+  - name: products
+  - name: jobs
+  - name: scripts
+  - name: videos
+  - name: billing
+  - name: insights
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: 注册
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: 登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /me:
+    get:
+      tags: [auth]
+      summary: 当前用户
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+
+  /credits/ledger:
+    get:
+      tags: [billing]
+      summary: 计费流水
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CreditEntry' }
+                  next_cursor: { type: string, nullable: true }
+
+  /products:
+    post:
+      tags: [products]
+      summary: 创建商品
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductCreate' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+
+  /products/{id}/images:
+    post:
+      tags: [products]
+      summary: 上传商品图（小文件，multipart）
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  images:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProductImage' }
+
+  /products/{id}/images/presign:
+    post:
+      tags: [products]
+      summary: 大文件预签名直传
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type]
+              properties:
+                filename: { type: string }
+                content_type: { type: string }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_url: { type: string, format: uri }
+                  object_key: { type: string }
+
+  /products/{id}/insights:
+    get:
+      tags: [insights]
+      summary: 变体对比与胜出钩子建议（P1）
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Insights' }
+
+  /jobs:
+    post:
+      tags: [jobs]
+      summary: 创建生成任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCreate' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/JobStatus' }
+                  cost_estimate: { type: integer }
+        '402': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /jobs/{id}:
+    get:
+      tags: [jobs]
+      summary: 查询任务
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /jobs/{id}/scripts:
+    get:
+      tags: [scripts]
+      summary: 取各变体脚本与合规结果
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  variants:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        variant_id: { type: string, format: uuid }
+                        script: { $ref: '#/components/schemas/Script' }
+                        compliance: { $ref: '#/components/schemas/ComplianceResult' }
+
+  /jobs/{id}/render:
+    post:
+      tags: [jobs]
+      summary: 确认出片（触发 TTS+视频+合成，预扣 credits）
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                exports:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      ratio: { $ref: '#/components/schemas/Ratio' }
+                ai_label: { type: boolean, default: false }
+      responses:
+        '202':
+          description: accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { $ref: '#/components/schemas/JobStatus' }
+        '402': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /jobs/{id}/videos:
+    get:
+      tags: [videos]
+      summary: 取成片列表
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  videos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Video' }
+
+  /variants/{id}/script:
+    put:
+      tags: [scripts]
+      summary: 编辑脚本（存为新版本，自动重过合规）
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shots:
+                  type: array
+                  items: { $ref: '#/components/schemas/Shot' }
+                cta: { type: string }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  script_id: { type: string, format: uuid }
+                  version: { type: integer }
+                  compliance: { $ref: '#/components/schemas/ComplianceResult' }
+        '422': { $ref: '#/components/responses/Error' }
+
+  /variants/{id}/metrics:
+    post:
+      tags: [insights]
+      summary: 回填投放数据（手动或回调）
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetricInput' }
+      responses:
+        '201': { description: created }
+
+  /videos/{id}/download:
+    get:
+      tags: [videos]
+      summary: 取成片下载短时签名 URL
+      parameters: [ { $ref: '#/components/parameters/PathId' } ]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  download_url: { type: string, format: uri }
+                  expires_in: { type: integer }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Error:
+      description: 错误
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              enum: [INSUFFICIENT_CREDITS, COMPLIANCE_BLOCKED, PROVIDER_TIMEOUT,
+                     JOB_NOT_RENDERABLE, HIGH_RISK_CATEGORY, NOT_FOUND, UNAUTHORIZED]
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+      required: [error]
+
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8 }
+
+    AuthResult:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        plan: { type: string, enum: [free, starter, growth, pro] }
+        credits: { type: integer }
+        locale_pref: { type: string }
+
+    CreditEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        delta: { type: integer }
+        balance_after: { type: integer }
+        reason: { type: string, enum: [topup, job_hold, job_settle, job_refund] }
+        ref_job_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    ProductCreate:
+      type: object
+      properties:
+        title: { type: string }
+        category: { type: string }
+        selling_points:
+          type: array
+          items: { type: string }
+
+    Product:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        category: { type: string, nullable: true }
+        selling_points:
+          type: array
+          items: { type: string }
+
+    ProductImage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        idx: { type: integer }
+        object_key: { type: string }
+        width: { type: integer, nullable: true }
+        height: { type: integer, nullable: true }
+
+    JobStatus:
+      type: string
+      enum: [queued, validating, generating_script, needs_review, rendering,
+             done, partial_failed, failed]
+
+    Ratio:
+      type: string
+      enum: ['9:16', '1:1', '16:9']
+
+    JobCreate:
+      type: object
+      required: [product_id, target_market, platform]
+      properties:
+        product_id: { type: string, format: uuid }
+        target_market: { type: string, example: US }
+        platform: { type: string, enum: [tiktok_shop, amazon, shopify] }
+        languages:
+          type: array
+          items: { type: string }
+          default: [en]
+        duration: { type: integer, default: 30 }
+        tone: { type: string, nullable: true }
+        variant_count: { type: integer, minimum: 1, maximum: 5, default: 1 }
+        preview_before_render: { type: boolean, default: true }
+
+    Job:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        error: { type: object, nullable: true, additionalProperties: true }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/Variant' }
+
+    Variant:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        language: { type: string }
+        hook_angle: { type: string, nullable: true }
+        primary_point: { type: string, nullable: true }
+        status: { type: string, enum: [pending, script_ready, rendering, done, failed] }
+
+    Shot:
+      type: object
+      properties:
+        seq: { type: integer }
+        section: { type: string, enum: [hook, pain, feature, proof, cta] }
+        duration: { type: number }
+        image_index: { type: integer }
+        voiceover: { type: string }
+        on_screen_text: { type: string }
+        motion_hint: { type: string }
+
+    Script:
+      type: object
+      properties:
+        language: { type: string }
+        total_duration: { type: number }
+        hook_angle: { type: string }
+        shots:
+          type: array
+          items: { $ref: '#/components/schemas/Shot' }
+        cta: { type: string }
+
+    ComplianceResult:
+      type: object
+      properties:
+        passed: { type: boolean }
+        violations:
+          type: array
+          items:
+            type: object
+            properties:
+              shot_seq: { type: integer }
+              text: { type: string }
+              rule: { type: string }
+              severity: { type: string, enum: [block, warn] }
+              suggestion: { type: string }
+
+    Video:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        variant_id: { type: string, format: uuid }
+        ratio: { $ref: '#/components/schemas/Ratio' }
+        resolution: { type: string }
+        duration: { type: number, nullable: true }
+        watermarked: { type: boolean }
+        ai_labeled: { type: boolean }
+        download_url: { type: string, format: uri }
+
+    MetricInput:
+      type: object
+      required: [source]
+      properties:
+        source: { type: string, enum: [manual, utm, platform_api] }
+        impressions: { type: integer }
+        hook_retain_3s: { type: number }
+        ctr: { type: number }
+        add_to_cart: { type: integer }
+        orders: { type: integer }
+        gmv: { type: number }
+
+    Insights:
+      type: object
+      properties:
+        winning_hook_angle: { type: string }
+        variants:
+          type: array
+          items:
+            type: object
+            properties:
+              variant_id: { type: string, format: uuid }
+              hook_angle: { type: string }
+              hook_retain_3s: { type: number }
+              ctr: { type: number }
+              cvr: { type: number }
+              roas: { type: number }

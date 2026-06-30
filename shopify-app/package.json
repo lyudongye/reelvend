@@ -1,0 +1,10 @@
+{
+  "name": "reelvend-shopify",
+  "version": "0.1.0",
+  "description": "Reelvend connector for Shopify: generate shoppable videos from products.",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": { "express": "^4.19.0" }
+}
